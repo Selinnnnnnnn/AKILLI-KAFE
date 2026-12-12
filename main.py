@@ -1,9 +1,11 @@
 """Akıllı Kafe — terminalde sipariş ve gün sonu takibi."""
-import re
-
-# Menüdeki birim fiyatlar tam TL, hesaplanan para tutarları kuruştur.
-MENU = {"1": ("Latte", 90), "2": ("Çay", 30), "3": ("Brownie", 80),
-        "4": ("Türk kahvesi", 65), "5": ("Limonata", 55)}
+MENU = {
+    "1": ("Latte", 90),
+    "2": ("Çay", 30),
+    "3": ("Brownie", 80),
+    "4": ("Türk kahvesi", 65),
+    "5": ("Limonata", 55),
+}
 
 
 def para(kurus):
@@ -32,9 +34,15 @@ def adet_al(en_az):
 def saat_al():
     while True:
         metin = input("Sipariş saati (ör. 15 veya 15:30): ").strip()
-        if re.fullmatch(r"([01]?\d|2[0-3])(:[0-5]\d)?", metin):
-            saat, _, dakika = metin.partition(":")
-            return int(saat) * 60 + int(dakika or 0)
+        parcalar = metin.split(":")
+        saat = parcalar[0]
+        dakika = "00"
+        if len(parcalar) == 2:
+            dakika = parcalar[1]
+        saat_gecerli = saat.isdecimal() and len(saat) <= 2 and int(saat) < 24
+        dakika_gecerli = dakika.isdecimal() and len(dakika) == 2 and int(dakika) < 60
+        if len(parcalar) <= 2 and saat_gecerli and dakika_gecerli:
+            return int(saat) * 60 + int(dakika)
         print("00:00 ile 23:59 arasında geçerli bir saat gir.")
 
 
@@ -45,7 +53,35 @@ def sepeti_yaz(sepet):
     print(f"{'No':<4}{'Ürün':<16}{'Adet':>5}{'Birim':>13}{'Tutar':>14}")
     for kod, adet in sepet.items():
         ad, fiyat = MENU[kod]
-        print(f"{kod:<4}{ad:<16}{adet:>5}{para(fiyat * 100):>13}{para(adet * fiyat * 100):>14}")
+        birim = para(fiyat * 100)
+        tutar = para(adet * fiyat * 100)
+        print(f"{kod:<4}{ad:<16}{adet:>5}{birim:>13}{tutar:>14}")
+
+
+def urun_ekle(sepet):
+    for kod, (ad, fiyat) in MENU.items():
+        print(f"{kod}. {ad} — {fiyat} TL")
+    kod = secim_al("Ürün no: ", MENU)
+    adet = adet_al(1)
+    if kod in sepet:
+        sepet[kod] += adet
+    else:
+        sepet[kod] = adet
+    ad, fiyat = MENU[kod]
+    print(f"Sepette {sepet[kod]} adet {ad} var.")
+
+
+def adet_degistir(sepet):
+    sepeti_yaz(sepet)
+    if not sepet:
+        return
+    kod = secim_al("Düzenlenecek ürün no: ", sepet)
+    print("Yeni adedi gir. Ürünü çıkarmak için 0 yaz.")
+    adet = adet_al(0)
+    if adet == 0:
+        del sepet[kod]
+    else:
+        sepet[kod] = adet
 
 
 def sepet_hazirla():
@@ -58,26 +94,14 @@ def sepet_hazirla():
             print("Sipariş iptal edildi.")
             return {}
         if secim == "1":
-            for kod, (ad, fiyat) in MENU.items():
-                print(f"{kod}. {ad} — {fiyat} TL")
-            kod = secim_al("Ürün no: ", MENU)
-            sepet[kod] = sepet.get(kod, 0) + adet_al(1)
-            print(f"Sepette {sepet[kod]} adet {MENU[kod][0]} var.")
+            urun_ekle(sepet)
         elif secim == "2":
             sepeti_yaz(sepet)
         elif secim == "3":
-            sepeti_yaz(sepet)
+            adet_degistir(sepet)
+        elif secim == "4":
             if sepet:
-                kod = secim_al("Düzenlenecek ürün no: ", sepet)
-                print("Yeni adedi gir. Ürünü çıkarmak için 0 yaz.")
-                adet = adet_al(0)
-                if adet:
-                    sepet[kod] = adet
-                else:
-                    del sepet[kod]
-        elif sepet:
-            return sepet
-        else:
+                return sepet
             print("Siparişi tamamlamak için önce ürün ekle.")
 
 
@@ -102,7 +126,10 @@ def siparis_al():
     uye = secim_al("Kulüp üyesi mi? (E/H): ", ("e", "evet", "h", "hayır", "hayir"))
     dakika = saat_al()
     oran, neden = indirim_bul(uye in ("e", "evet"), dakika)
-    ara_toplam = sum(MENU[kod][1] * 100 * adet for kod, adet in sepet.items())
+    ara_toplam = 0
+    for kod, adet in sepet.items():
+        fiyat_tl = MENU[kod][1]
+        ara_toplam += fiyat_tl * 100 * adet
     indirim = ara_toplam * oran // 100
     odenecek = ara_toplam - indirim
 
@@ -116,6 +143,19 @@ def siparis_al():
         print(neden)
     print("Ödenecek:", para(odenecek))
     return sepet, odenecek
+
+
+def gun_sonu_yaz(siparis_sayisi, tahsilat, satislar):
+    print("\nGÜN SONU")
+    print("Tamamlanan sipariş:", siparis_sayisi)
+    print("Toplam tahsilat:", para(tahsilat))
+    if satislar:
+        en_cok = max(satislar.values())
+        liderler = []
+        for kod, adet in satislar.items():
+            if adet == en_cok:
+                liderler.append(MENU[kod][0])
+        print(f"En çok satılan ({en_cok} adet):", ", ".join(liderler))
 
 
 def main():
@@ -134,13 +174,7 @@ def main():
             for kod, adet in sepet.items():
                 satislar[kod] = satislar.get(kod, 0) + adet
 
-    print("\nGÜN SONU")
-    print("Tamamlanan sipariş:", siparis_sayisi)
-    print("Toplam tahsilat:", para(tahsilat))
-    if satislar:
-        en_cok = max(satislar.values())
-        liderler = [MENU[kod][0] for kod in satislar if satislar[kod] == en_cok]
-        print(f"En çok satılan ({en_cok} adet):", ", ".join(liderler))
+    gun_sonu_yaz(siparis_sayisi, tahsilat, satislar)
 
 
 if __name__ == "__main__":
